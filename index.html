@@ -453,22 +453,72 @@
   }
 
   /* SECTION: fireworks */
-  function burst(x, y) {
-    if (sparks.length > 700) { return; }
-    var n = 68;
-    var base = Math.random() < 0.5 ? rand(300, 330) : rand(272, 296);
+  var fwTimer = 0.9;
+
+  function bloom(x, y, big) {
+    var compact = W < 640;
+    var n = big ? (compact ? 52 : 80) : (compact ? 30 : 44);
+    var pick = Math.random();
+    var base;
+
+    if (pick < 0.55) { base = rand(292, 330); }        // 粉紫主色
+    else if (pick < 0.82) { base = rand(266, 290); }   // 蓝紫
+    else { base = rand(332, 352); }                    // 玫粉
+
+    var power = big ? rand(2.3, 4.3) : rand(1.5, 2.7);
+    var life = big ? rand(0.95, 1.45) : rand(0.75, 1.1);
+
     for (var i = 0; i < n; i++) {
-      var a = (i / n) * TAU + rand(-0.12, 0.12);
-      var sp = rand(0.9, 5.0);
+      var a = (i / n) * TAU + rand(-0.14, 0.14);
+      var sp = power * rand(0.55, 1.05);
       sparks.push({
         x: x, y: y,
         vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 0.4,
-        life: rand(0.7, 1.15),
-        hue: base + rand(-18, 18),
-        size: rand(0.8, 1.6)
+        vy: Math.sin(a) * sp - 0.25,
+        life: life * rand(0.8, 1.12),
+        decay: big ? 0.0092 : 0.0118,
+        hue: base + rand(-14, 14),
+        size: big ? rand(0.9, 1.7) : rand(0.7, 1.3),
+        core: i % 9 === 0
       });
     }
+
+    // 绽放瞬间的闪光核
+    sparks.push({
+      x: x, y: y, vx: 0, vy: 0,
+      life: 0.44, decay: 0.021,
+      hue: 322, size: big ? 3.4 : 2.3, core: true
+    });
+  }
+
+  function ambientBurst() {
+    var compact = W < 640;
+    if (sparks.length > (compact ? 560 : 900)) { return; }
+
+    var big = Math.random() < 0.4;
+    var ring = treeR * (big ? rand(1.90, 2.90) : rand(1.22, 1.85));
+    var ang = Math.random() * TAU;
+
+    var x = cx + Math.cos(ang) * ring;
+    var y = cy + Math.sin(ang) * ring * 0.4 + rand(-treeH * 0.28, treeH * 0.16);
+
+    x = Math.max(W * 0.07, Math.min(W * 0.93, x));
+    y = Math.max(H * 0.11, Math.min(H * 0.68, y));
+
+    bloom(x, y, big);
+  }
+
+  function autoFireworks(dt) {
+    fwTimer -= dt;
+    if (fwTimer > 0) { return; }
+    fwTimer = rand(0.42, 1.05);
+    ambientBurst();
+    if (Math.random() < 0.24) { ambientBurst(); }
+  }
+
+  function burst(x, y) {
+    if (sparks.length > 900) { return; }
+    bloom(x, y, true);
   }
 
   function drawSparks(k) {
@@ -476,16 +526,24 @@
       var s = sparks[i];
       s.x += s.vx * k;
       s.y += s.vy * k;
-      s.vy += 0.045 * k;
+      s.vy += 0.042 * k;
       s.vx *= Math.pow(0.985, k);
       s.vy *= Math.pow(0.985, k);
-      s.life -= 0.011 * k;
+      s.life -= (s.decay || 0.011) * k;
 
       if (s.life <= 0) { sparks.splice(i, 1); continue; }
 
-      var img = sprite(s.hue, 100, 78);
-      var sz = (3.2 + 7.6 * s.life) * s.size;
-      ctx.globalAlpha = Math.min(1, s.life * 1.25);
+      var img = sprite(s.hue, 100, s.core ? 90 : 78);
+      var sz = ((s.core ? 4.6 : 2.6) + 7.8 * s.life) * s.size;
+      var al = Math.min(1, s.life * 1.35);
+
+      if (s.core) {
+        var gz = sz * 2.2;
+        ctx.globalAlpha = al * 0.34;
+        ctx.drawImage(img, s.x - gz / 2, s.y - gz / 2, gz, gz);
+      }
+
+      ctx.globalAlpha = al;
       ctx.drawImage(img, s.x - sz / 2, s.y - sz / 2, sz, sz);
     }
   }
@@ -650,6 +708,8 @@
     angle += spinVel * k;
     spinVel *= Math.pow(0.94, k);
 
+    autoFireworks(dt / 1000);
+
     draw(k);
     window.requestAnimationFrame(frame);
   }
@@ -690,6 +750,7 @@
     animT = 0;
     textShown = false;
     sparks.length = 0;
+    fwTimer = 1.1;
     finale.classList.remove('show');
     veil.classList.remove('show');
     buildTree();
